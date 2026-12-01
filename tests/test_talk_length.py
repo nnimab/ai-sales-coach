@@ -32,6 +32,7 @@ out = {
     "draft_prompt": server.DRAFT_PROMPT,
     "customer_prompt": server.customer_system_prompt(ex),
     "live": server.live_setup(ex)["systemInstruction"]["parts"][0]["text"],
+    "facts": server.reveal_facts("業務問期限 → 直接回答：十年後才會用到。業務問預備金 → 回答: 有半年。"),
 }
 print(json.dumps(out, ensure_ascii=False))
 '''
@@ -79,6 +80,16 @@ class TalkLengthTests(unittest.TestCase):
             self.assertIn(must, p)
         self.assertNotRegex(p, r"\{[^{}\n]{1,20}\}")  # 代稱都換掉了，沒有留下大括號
         self.assertIn(p, self.out["live"])  # 語音通話用的是同一套規則
+        self.assertIn("每次開口只講一句", self.out["live"][len(p):])  # 語音通話最後再提醒一次
+
+    def test_reveal_rules_are_given_as_facts_not_lines(self):
+        """存的是「→ 回答：一整句話」，AI 會照念；交給 AI 時標成事實，存的資料不動。"""
+        self.assertEqual(self.out["facts"], "業務問期限 → 事實是：十年後才會用到。業務問預備金 → 事實是：有半年。")
+        self.assertIn("回答：", self.out["reveal"])  # 範例（存的格式）照舊
+        p = self.out["customer_prompt"]
+        self.assertNotIn("回答：", p)
+        self.assertIn("事實是：半年後結婚要用", p)
+        self.assertIn("不是台詞", p[p.index("【被問到什麼就回答什麼"):p.index("【你的反應方式】")])
 
 
 if __name__ == "__main__":

@@ -3192,7 +3192,8 @@ def finalize_evaluation(raw, msgs, client_flags, provider, kind="general"):
     rep_turns = sum(1 for m in msgs if m["role"] == "rep")
     summary = str(raw.get("summary", "")).strip()
     # FCN 評分表：踩到重大紅線（明確保本、保證獲利，或身分、風險屬性不適配仍銷售）直接不通過，分數照列
-    red_line = str(raw.get("red_line") or "").strip()[:60] if kind == "fcn" else ""
+    # AI 寫的原因結尾常自己帶句號，先拿掉，總評才不會出現「。。」
+    red_line = str(raw.get("red_line") or "").strip().rstrip("。.！!；;，,、 ")[:60] if kind == "fcn" else ""
     if red_line:
         summary = f"不通過：{red_line}" + (f"。{summary}" if summary else "")
     return {

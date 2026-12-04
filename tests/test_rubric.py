@@ -126,6 +126,7 @@ ffull = {"dimensions": [{"id": r["id"], "score": r["max"], "reason": "好", "evi
          "violations": [], "strengths": [], "improvements": [], "summary": "講得清楚"}
 out["fcn_full"] = server.finalize_evaluation(ffull, msgs, [], P, "fcn")
 out["fcn_red"] = server.finalize_evaluation(dict(ffull, red_line="說了不會賠，等於保證保本"), msgs, [], P, "fcn")
+out["fcn_red_dot"] = server.finalize_evaluation(dict(ffull, red_line="說了「不會賠」之保本禁語。"), msgs, [], P, "fcn")
 out["bond_red"] = server.finalize_evaluation(dict(full, red_line="不該出現"), msgs, [], P, "bond")
 out["fcn_wording"] = server.finalize_evaluation(ffull, msgs, rep_flag, P, "fcn")
 print(json.dumps(out, ensure_ascii=False))
@@ -283,6 +284,10 @@ class RubricProbeTests(unittest.TestCase):
         red = o["fcn_red"]
         self.assertEqual((red["total"], red["grade"]), (100, "不通過"))
         self.assertTrue(red["summary"].startswith("不通過：說了不會賠"))
+        # AI 寫的原因結尾自己帶句號：總評不會出現「。。」
+        dot = o["fcn_red_dot"]
+        self.assertEqual(dot["summary"], "不通過：說了「不會賠」之保本禁語。講得清楚")
+        self.assertEqual(dot["red_line"], "說了「不會賠」之保本禁語")
         # 其他版本沒有「不通過」
         self.assertEqual((o["bond_red"]["grade"], o["bond_red"]["red_line"]), ("優秀", ""))
         # 違規用語照樣壓「銷售用語合規性」的分數

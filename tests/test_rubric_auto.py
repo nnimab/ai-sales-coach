@@ -21,7 +21,8 @@ NODE = shutil.which("node")
 SAMPLES = [
     ("海外投資級債券與美元短票", "bond"), ("高盛 20 年期步階票息美元債", "bond"), ("公司債", "bond"), ("美元票券", "bond"),
     ("高收益債券基金", "fund"), ("股票型基金定期定額", "fund"), ("群益0-5年期ESG投資等級公司債ETF證券投資信託基金（00985B）", "fund"),
-    ("主動式債券 etf", "fund"), ("00981D", "general"), ("股權連結結構型商品 FCN", "general"), ("手續費折讓", "general"), ("", "general"),
+    ("主動式債券 etf", "fund"), ("00981D", "general"), ("股權連結結構型商品 FCN", "fcn"), ("美股 fcn 三檔連結", "fcn"), ("手續費折讓", "general"), ("", "general"),
+    ("股權連結結構型商品", "general"),
 ]
 
 PROBE = r'''
@@ -53,7 +54,7 @@ class LogicTests(unittest.TestCase):
 
     def test_guess_from_the_product_text(self):
         self.assertEqual(self.out["guess"], [k for _, k in SAMPLES])
-        self.assertEqual(self.out["names"], {"general": "通用", "fund": "基金", "bond": "海外債"})  # 原本叫「一般」，和「一般模式」撞名
+        self.assertEqual(self.out["names"], {"general": "通用", "fund": "基金", "bond": "海外債", "fcn": "FCN"})  # 原本叫「一般」，和「一般模式」撞名
 
     @unittest.skipUnless(NODE, "沒有安裝 node")
     def test_page_uses_the_same_rule(self):
@@ -63,11 +64,11 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout.decode("utf-8")), self.out["guess"])
 
     def test_linked_scenario_follows_the_template(self):
-        """情境存的是 bond：範本是基金就用基金版，是 FCN 就用通用版；範本不見了才用情境自己存的。存的那一份不動。"""
-        self.assertEqual(self.out["linked"], ["fund", "general", "bond", "bond"])
+        """情境存的是 bond：範本是基金就用基金版，是 FCN 就用 FCN 版；範本不見了才用情境自己存的。存的那一份不動。"""
+        self.assertEqual(self.out["linked"], ["fund", "fcn", "bond", "bond"])
 
     def test_ai_is_asked_to_choose(self):
-        self.assertEqual(self.out["schema"], [["general", "fund", "bond"], True, "fund", True])
+        self.assertEqual(self.out["schema"], [["general", "fund", "bond", "fcn"], True, "fund", True])
 
 
 class ApiTests(unittest.TestCase):

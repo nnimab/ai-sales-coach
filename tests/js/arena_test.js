@@ -57,7 +57,7 @@ test('36 種組合（三種人設 × 四種商品 × 三種刁難度）：每個
     const tag = `${raw.pid}/${raw.type}/${raw.d}`;
     len(sc.title, 2, 30, `${tag} title`);
     len(sc.product, 2, 30, `${tag} product`);
-    assert.ok(['general', 'fund', 'bond'].includes(sc.rubric_type), tag);
+    assert.ok(['general', 'fund', 'bond', 'fcn'].includes(sc.rubric_type), tag);
     assert.ok([1, 2, 3].includes(sc.difficulty_level), tag);
     assert.equal(sc.initial_trust, { 1: 60, 2: 45, 3: 25 }[raw.d], tag);
     assert.equal(sc.call_direction, 'outgoing');
@@ -128,12 +128,12 @@ test('基金：三種人設都不會出現發行機構倒閉、信用評等、20
   assert.equal(Arena.PHRASES.filter((t) => Arena.fitsType('bond', t)).length, Arena.PHRASES.length);
 });
 
-test('FCN：講得到連結標的、履約價、承接風險，評分標準用一般', () => {
+test('FCN：講得到連結標的、履約價、承接風險，評分標準用 FCN 版', () => {
   const { sc, rows, ol } = build({ type: 'fcn', pid: 'eng', d: 2, p: { name: '美元 6 個月期 FCN', issuer: '某某銀行', under: 'NVDA、TSLA', coupon: '年化 12%，每月配息', tenor: '6 個月', strike: '期初價格的 85%', call: '每月觀察，全部標的高於期初價就提前出場', ki: '期初價格的 65%' } });
   const said = rows.map((r) => r.t || '').join(' ');
   for (const w of ['NVDA、TSLA', '期初價格的 85%', '期初價格的 65%', '承接', '不保本', '提前出場']) assert.ok(said.includes(w), w);
   assert.ok(!said.includes('調整債券部位'));
-  assert.equal(sc.rubric_type, 'general');
+  assert.equal(sc.rubric_type, 'fcn');
   assert.ok(sc.server_only.product_facts.includes('連結標的：NVDA、TSLA') && sc.server_only.product_facts.includes('履約價：'));
   assert.ok(sc.server_only.product_facts.includes('非保本'));
   assert.ok(ol.prod.some((x) => x.startsWith('下限價（KI）：')));

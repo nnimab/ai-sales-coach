@@ -28,7 +28,7 @@ out["ids"] = [r["id"] for r in R]
 out["sections"] = {s: sum(r["max"] for r in R if r["section"] == s) for s, *_ in server.RUBRIC_SECTIONS}
 out["section_max"] = {s: m for s, _, _, m in server.RUBRIC_SECTIONS}
 out["guides_ok"] = all(
-    (all(len(r["guide"][k]) == 3 for k in server.RUBRIC_TYPES) if isinstance(r["guide"], dict) else len(r["guide"]) == 3)
+    (all(len(r["guide"][k]) == 3 for k in ("general", "fund", "bond")) if isinstance(r["guide"], dict) else len(r["guide"]) == 3)
     for r in R)
 out["product_variants"] = all(isinstance(r["guide"], dict) for r in R if r["section"] == "product")
 out["schema_enum"] = server.EVAL_SCHEMA["properties"]["dimensions"]["items"]["properties"]["id"]["enum"]
@@ -111,6 +111,23 @@ out["half"] = server.finalize_evaluation(half, msgs, [], P)
 out["junk"] = server.finalize_evaluation({"dimensions": [{"id": "product_case", "score": "x", "evidence": "沒說過的話"}]},
                                          msgs, None, P)
 out["not_dict"] = server.finalize_evaluation(["oops"], msgs, None, P)["total"]
+
+# FCN 評分表：自己的一整套（項目和配分都和其他版本不同），踩到重大紅線直接不通過
+F = server.RUBRIC_FCN
+out["fcn_ids"] = [r["id"] for r in F]
+out["fcn_sections"] = {s: sum(r["max"] for r in F if r["section"] == s) for s, *_ in server.RUBRIC_SECTIONS}
+out["fcn_guides_ok"] = all(isinstance(r["guide"], tuple) and len(r["guide"]) == 3 for r in F)
+out["fcn"] = prompts(scenario("fcn", None))
+fs = server.eval_schema("fcn")
+out["fcn_schema"] = [fs["properties"]["dimensions"]["items"]["properties"]["id"]["enum"], "red_line" in fs["properties"], "red_line" in fs["required"]]
+gs = server.eval_schema("bond")
+out["bond_schema"] = ["red_line" in gs["properties"], gs == server.EVAL_SCHEMA]
+ffull = {"dimensions": [{"id": r["id"], "score": r["max"], "reason": "好", "evidence": "", "better": ""} for r in F],
+         "violations": [], "strengths": [], "improvements": [], "summary": "講得清楚"}
+out["fcn_full"] = server.finalize_evaluation(ffull, msgs, [], P, "fcn")
+out["fcn_red"] = server.finalize_evaluation(dict(ffull, red_line="說了不會賠，等於保證保本"), msgs, [], P, "fcn")
+out["bond_red"] = server.finalize_evaluation(dict(full, red_line="不該出現"), msgs, [], P, "bond")
+out["fcn_wording"] = server.finalize_evaluation(ffull, msgs, rep_flag, P, "fcn")
 print(json.dumps(out, ensure_ascii=False))
 '''
 
@@ -227,6 +244,50 @@ class RubricProbeTests(unittest.TestCase):
         self.assertEqual(junk["product_case"]["evidence"], "")
         self.assertEqual(o["junk"]["total"], 0)
         self.assertEqual(o["not_dict"], 0)
+
+    def test_fcn_rubric(self):
+        o = self.o
+        self.assertEqual(len(o["fcn_ids"]), 14)
+        self.assertEqual(len(set(o["fcn_ids"])), 14)
+        self.assertEqual(o["fcn_sections"], {"product": 40, "sales": 40, "compliance": 20})
+        self.assertTrue(o["fcn_guides_ok"])
+        self.assertIn("compliance_fit", o["fcn_ids"])
+        self.assertNotIn("sales_opening", o["fcn_ids"])
+        ev = o["fcn"]["eval"]
+        for i in o["fcn_ids"]:
+            self.assertIn(i, ev)
+        self.assertNotIn("sales_opening", ev)
+        for w in ("【FCN 必講風險】", "多標的最差表現情境", "【FCN 禁語】", "KI 是形式", "red_line", "直接不通過"):
+            self.assertIn(w, ev)
+        self.assertIn("說對給 3～4 分，完全沒提給 1～2 分", ev)
+        self.assertNotIn("遞延手續費", ev)
+        self.assertIn("【FCN 禁語】", o["fcn"]["observe"])
+        self.assertIn("穩穩領", o["fcn"]["observe"])
+        # 其他版本的提示詞不受影響
+        for kind in ("general", "fund", "bond"):
+            self.assertNotIn("【FCN 禁語】", o[kind]["eval"])
+            self.assertNotIn("red_line", o[kind]["eval"])
+            self.assertIn("說對給 6～8 分，完全沒提給 3～5 分", o[kind]["eval"])
+            self.assertNotIn("【FCN 禁語】", o[kind]["observe"])
+        self.assertEqual(o["fcn_schema"], [o["fcn_ids"], True, True])
+        self.assertEqual(o["bond_schema"], [False, True])
+
+    def test_fcn_scores_and_red_line(self):
+        o = self.o
+        full = o["fcn_full"]
+        self.assertEqual((full["total"], full["grade"], full["red_line"], full["rubric_type"]), (100, "優秀", "", "fcn"))
+        self.assertEqual([d["id"] for d in full["dimensions"]], o["fcn_ids"])
+        d0 = full["dimensions"][0]
+        self.assertEqual((d0["label"], d0["max"]), ("商品結構掌握度", 8))
+        # 重大紅線：分數照列，等第改成不通過，總評寫原因
+        red = o["fcn_red"]
+        self.assertEqual((red["total"], red["grade"]), (100, "不通過"))
+        self.assertTrue(red["summary"].startswith("不通過：說了不會賠"))
+        # 其他版本沒有「不通過」
+        self.assertEqual((o["bond_red"]["grade"], o["bond_red"]["red_line"]), ("優秀", ""))
+        # 違規用語照樣壓「銷售用語合規性」的分數
+        w = {d["id"]: d["score"] for d in o["fcn_wording"]["dimensions"]}
+        self.assertEqual(w["compliance_wording"], 4)
 
 
 BOND_SCENARIO = {

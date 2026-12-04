@@ -994,7 +994,7 @@ function saveHistory(list) {
   renderRecent();
 }
 
-const GRADE_TAG = { 優秀: 'green', 良好: '', 及格: 'amber', 需加強: 'red' };
+const GRADE_TAG = { 優秀: 'green', 良好: '', 及格: 'amber', 需加強: 'red', 不通過: 'red' }; // 不通過：FCN 評分表的重大紅線
 
 function openHistoryEntry(h) {
   renderReport(h.report, { scenario: scenarioFor(h), messages: h.messages, trust: h.trust, secs: h.secs, at: h.at, from: 'history' });
@@ -1715,9 +1715,9 @@ const ScenarioAdmin = (() => {
   const AV_DESC = { chen: '戴眼鏡的中年男性', lin: '年長女性', wang: '年輕女性' };
   const DIFF = [[1, '簡單'], [2, '中等'], [3, '困難']];
   const DIRECTION = [['incoming', '客戶來電'], ['outgoing', '由你撥出']];
-  const RUBRIC_OPTS = [['general', '通用'], ['fund', '基金'], ['bond', '海外債']]; // 「通用」原本叫「一般」，和「一般模式」撞名
+  const RUBRIC_OPTS = [['general', '通用'], ['fund', '基金'], ['bond', '海外債'], ['fcn', 'FCN']]; // 「通用」原本叫「一般」，和「一般模式」撞名
   const RUBRIC_LOCK = '跟著商品範本的商品類型，這裡不用選';
-  const RUBRIC_INFO = '評分表的產品面有三個版本，差在 AI 看的重點：基金版看配息、費用和同類基金的比較；海外債版看票息、到期日、信用評等和贖回條款；通用版不預設商品類型，給其他商品用（FCN 也是）。'
+  const RUBRIC_INFO = '評分表有四個版本：基金版看配息、費用和同類基金的比較；海外債版看票息、到期日、信用評等和贖回條款；FCN 版是 FCN 自己的一整套（KO／KI、最差標的、到期接股票、投資人資格），踩到重大紅線直接不通過；通用版不預設商品類型，給其他商品用。'
     + '有選商品範本時跟著範本的商品類型，這裡不能改。沒選範本時會照「商品」那一格的字自動選，用 AI 寫情境也會自動選；選得不對可以自己改。';
   let rubricTouched = false; // 這次編輯有沒有人自己按過評分標準：按過就不再自動換
   const HIDDEN = [
@@ -1958,10 +1958,10 @@ const ScenarioAdmin = (() => {
       `<button type="button" data-v="${esc(val)}" class="${String(val) === String(v) ? 'on' : ''}">${esc(name)}</button>`).join('')}</div></div>`;
   }
 
-  // 產品面用哪一版評分表：不用人選。有選商品範本就跟著範本（鎖住）；沒選就照「商品」那一格的字自動選，選得不對可以自己改
+  // 用哪一版評分表：不用人選。有選商品範本就跟著範本（鎖住）；沒選就照「商品」那一格的字自動選，選得不對可以自己改
   function rubricField(v, lock) {
-    return `<div class="field"><span>產品面評分標準<button class="info-btn" type="button" aria-expanded="false" aria-controls="rubricInfo" aria-label="說明：產品面評分標準">${icon('info')}</button></span>
-      <div class="seg" role="group" aria-label="產品面評分標準" data-k="rubric_type"${lock ? ` title="${esc(RUBRIC_LOCK)}"` : ''}>${RUBRIC_OPTS.map(([val, name]) =>
+    return `<div class="field"><span>評分標準<button class="info-btn" type="button" aria-expanded="false" aria-controls="rubricInfo" aria-label="說明：評分標準">${icon('info')}</button></span>
+      <div class="seg" role="group" aria-label="評分標準" data-k="rubric_type"${lock ? ` title="${esc(RUBRIC_LOCK)}"` : ''}>${RUBRIC_OPTS.map(([val, name]) =>
     `<button type="button" data-v="${val}" class="${val === v ? 'on' : ''}"${lock ? ' disabled' : ''}>${name}</button>`).join('')}</div>
       <p class="info-pop" id="rubricInfo" hidden>${esc(RUBRIC_INFO)}</p></div>`;
   }
@@ -1991,7 +1991,7 @@ const ScenarioAdmin = (() => {
   }
 
   // ---- 要賣什麼：選一份商品範本。選了之後，對練時的商品資料和教練的標準都用範本的內容
-  const RUBRIC_OF = { fcn: 'general', bond: 'bond', fund: 'fund', custom: 'general' };
+  const RUBRIC_OF = { fcn: 'fcn', bond: 'bond', fund: 'fund', custom: 'general' };
   const PRODUCT_LOCK = '商品名稱跟著商品範本，要改請到商品範本那一頁改';
   const pickedTemplate = () => templates.find((t) => t.id === $('#edTemplate').value) || null;
 
@@ -4188,6 +4188,19 @@ const RULES = [
   { re: /明牌/g, issue: '報明牌' },
   { re: /退(佣|傭)/g, issue: '私下退佣' },
   { re: /(代操|全權(交給|委託)我|帳戶借我|密碼給我)/g, issue: '代客操作或保管帳戶' },
+  // FCN 禁語（使用單位的「FCN 禁語.評分表.xlsx」，和 server.py 的 FCN_BANNED 同一份）裡字面抓得到的說法；要看意思的交給 AI 教練
+  { re: /很穩(?![健重定當])/g, issue: '保證保本' },
+  { re: /(不會|不可能)(跌破|破底|倒閉|倒)/g, issue: '保證不會跌破或倒閉', questionGuard: true },
+  { re: /(穩穩(的)?領|領高配息)/g, issue: '票息誤導' },
+  { re: /一定(會|有|可以)?(配息|領得到|領到)/g, issue: '保證配息' },
+  { re: /比定存(利息)?(還|更)?(高|好|多|划算)/g, issue: '拿定存比擬投資商品' },
+  { re: /KI\s*(只)?是(個)?形式/gi, issue: '隱匿風險' },
+  { re: /(質借|借錢|貸款)(來|去)?(買|投資|加碼|申購)/g, issue: '鼓勵舉債投資' },
+  { re: /(額度(就)?(快|快要)(沒|滿|賣完)|不買(就|很|會)?(可惜|後悔))/g, issue: '壓力成交' },
+  { re: /(獨家(販)?賣|獨賣(?![出掉]))/g, issue: '不實宣傳' },
+  { re: /(接(到)?股票(也)?沒(關係|差)|(當作|當成|就當)(是)?低價買)/g, issue: '淡化承接股票風險' },
+  { re: /(很快就\s*(會)?\s*KO|放不到到期)/gi, issue: '誤導提前出場機制' },
+  { re: /直接簽(名|一簽|字)?就好/g, issue: '迴避產品條件變動' },
 ];
 const NEGATION = /[不沒無別勿免莫]|禁止|避免/;
 
@@ -5355,7 +5368,7 @@ function sectionLine(r) {
   return Array.isArray(r?.sections) ? r.sections.map((s) => `${s.short} ${s.score}`).join(' · ') : '';
 }
 
-const RUBRIC_NAME = { fund: '基金', bond: '海外債' };
+const RUBRIC_NAME = { fund: '產品面用基金標準', bond: '產品面用海外債標準', fcn: '用 FCN 評分表' };
 
 function renderReport(r, ctx) {
   const s = ctx.scenario;
@@ -5365,7 +5378,7 @@ function renderReport(r, ctx) {
 
   $('#btnCrumb').textContent = ctx.from === 'history' ? '練習紀錄' : '對練情境';
   $('#reportTitle').textContent = `${s.customer.name} · ${s.title}`;
-  const rubric = RUBRIC_NAME[r.rubric_type] ? ` · 產品面用${RUBRIC_NAME[r.rubric_type]}標準` : '';
+  const rubric = RUBRIC_NAME[r.rubric_type] ? ` · ${RUBRIC_NAME[r.rubric_type]}` : '';
   $('#reportMeta').textContent = `${fmtDate(ctx.at)} · 評分模型 ${r.model}${rubric}`;
 
   const arc = $('#scoreArc');

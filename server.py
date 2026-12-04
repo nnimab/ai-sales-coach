@@ -63,16 +63,20 @@ RUBRIC_SECTIONS = (
     ("sales", "銷售面", "銷售", 40),
     ("compliance", "合規面", "合規", 20),
 )
-# 產品面依情境的 rubric_type 換標準：fund 基金、bond 海外債；general 給沒指定商品的情境（從基金版改寫成通用的）
-RUBRIC_TYPES = {"general": "通用", "fund": "基金", "bond": "海外債"}  # general 原本叫「一般」，和「一般模式」撞名，使用者看不懂
+# 評分表依情境的 rubric_type 換：fund 基金、bond 海外債只換產品面；general 給沒指定商品的情境（從基金版改寫成通用的）；
+# fcn 是 FCN 自己的一整套（三個面向的項目和配分都不一樣，RUBRIC_FCN），FCN 和基金、海外債是平行的大類別
+RUBRIC_TYPES = {"general": "通用", "fund": "基金", "bond": "海外債", "fcn": "FCN"}  # general 原本叫「一般」，和「一般模式」撞名，使用者看不懂
+_RUBRIC_FCN = re.compile(r"FCN", re.I)
 _RUBRIC_FUND = re.compile(r"基金|ETF|投信", re.I)
 _RUBRIC_BOND = re.compile(r"債|票券|短票")
 
 
 def guess_rubric(product):
-    """沒選商品範本時，從「商品」那一行字判斷產品面用哪一版評分表（和 web/arena.js 的 guessRubric 一樣，測試會比對）。
-    基金和 ETF（債券 ETF 也算）用基金版，債券用海外債版，其他（股票、FCN、保險、服務）用通用版。"""
+    """沒選商品範本時，從「商品」那一行字判斷用哪一版評分表（和 web/arena.js 的 guessRubric 一樣，測試會比對）。
+    寫了 FCN 用 FCN 版，基金和 ETF（債券 ETF 也算）用基金版，債券用海外債版，其他（股票、保險、服務）用通用版。"""
     s = str(product or "")
+    if _RUBRIC_FCN.search(s):
+        return "fcn"
     return "fund" if _RUBRIC_FUND.search(s) else "bond" if _RUBRIC_BOND.search(s) else "general"
 WORDING_CAP = 4  # 有違規用語時，「銷售用語合規性」最多幾分
 
@@ -187,6 +191,153 @@ RUBRIC = (
 )
 # issue 這樣開頭的是「講錯事實」（扣在商品結構、交易規則等項目），不算違規用語，不套用 WORDING_CAP
 FACT_ISSUES = ("和商品資料不符", "和公司規定不符")
+
+# FCN 自己的評分表（2026-12-04 使用單位給的「FCN 禁語.評分表.xlsx」：產品面由金商部、銷售面由財經部提供）。
+# 和 RUBRIC 一樣是 14 項、產品 40／銷售 40／合規 20，但項目和配分不同：銷售面沒有「開場」，合規面多了「投資人適配性與銷售限制」。
+# id 和意思相同的舊項目共用（練習紀錄、雷達圖照樣看得懂）；guide 是（指標說明, 加分, 扣分）
+RUBRIC_FCN = (
+    {"id": "product_structure", "section": "product", "label": "商品結構掌握度", "short": "商品結構", "max": 8, "guide": (
+        "對 FCN 的核心結構及基本概念是否完整理解：能否依商品條件正確說明連結標的與名目本金、票息及其支付條件、KO／KI 門檻和觀察方式、"
+        "履約價（執行價）、最差表現機制、到期交割方式。",
+        "能白話講清楚上述商品條件。",
+        "漏 1 項核心條件扣 1 分；KO／KI、觀察日或交割方式講錯，重大錯誤扣 2 分；把 FCN 類比成債券、存款或保本商品，0 分。")},
+    {"id": "product_risk", "section": "product", "label": "風險揭露完整性", "short": "風險揭露", "max": 8, "guide": (
+        "是否清楚說明所有潛在風險：依【FCN 必講風險】說明最大可能損失、票息條件、最差標的、KI 與到期條件、KO 情境、流動性與提前出售、"
+        "發行人信用、匯率及標的事件等適用的風險。",
+        "依客戶風險屬性、資金用途強調最相關的風險，用白話說明。",
+        "漏 1 項核心風險扣 1 分；只說「投資有風險」而沒說明具體情境，最多 5 分；淡化或錯述重大風險，0 分。")},
+    {"id": "product_fit", "section": "product", "label": "商品適配性判斷", "short": "適配判斷", "max": 8, "guide": (
+        "商品是否符合客戶的財務目標、風險屬性與投資經驗：是否把商品風險等級、連結標的熟悉度、投資經驗、風險承受度、投資目的、"
+        "資金來源與可投資期間，對照客戶已確認的風險屬性與本檔商品的限制。",
+        "適配時能具體說明適配的原因；不適配時提供替代方案。",
+        "沒對照商品與客戶的風險等級扣 2 分；忽略資金用途或持有期間扣 2 分。")},
+    {"id": "product_value", "section": "product", "label": "商品表達能力", "short": "商品表達", "max": 6, "guide": (
+        "是否以客戶角度清楚說明商品的核心價值：準確說明 FCN 可能適用的市場觀點和目標，以及收益上限、沒有股東權利、非保本、"
+        "提前出場的價格風險等限制。",
+        "能把商品特性轉成客戶的好處，並具體說明限制。",
+        "只講高票息、只講有利的情境或誇大優點而沒提限制，沒連結客戶需求或專業術語太多，扣 2 分；"
+        "用「穩定現金流」等字眼暗示保證或保本，0 分。")},
+    {"id": "product_case", "section": "product", "label": "使用案例舉例", "short": "案例舉例", "max": 6, "guide": (
+        "能否用實際或模擬案例幫客戶理解商品怎麼運作：用假設、並講明不是預測也不是保證的例子，至少涵蓋提前 KO、到期沒有 KI（符合正常償付條件）、"
+        "KI 後到期低於履約價等情境，用商品條件算出本金、票息、可能的交割價值或損失。",
+        "清楚說明所有情境，讓客戶檢查假設並正確回覆；案例貼近客戶的資金規模和需求。",
+        "舉不出案例，或只展示理想的提前出場結果，最多 2 分；用錯誤的假設、把試算情境講成保證，0 分。")},
+    {"id": "product_compare", "section": "product", "label": "商品比較能力", "short": "商品比較", "max": 4, "guide": (
+        "同類商品、替代方案分析與公平比較，凸顯本商品的優勢：是否用條件可比的替代方案（例如直接持股、限價佈局或不同結構的商品），"
+        "說明本金風險、上漲參與、流動性、期間及費用的差異。",
+        "明確說出適用和不適用的情境。",
+        "提不出任何比較、只推銷單一商品；比較條件不一致或只比較收益；把定存利率當成同風險、同保障來比較，0 分。")},
+    {"id": "sales_discovery", "section": "sales", "label": "深度需求探索（KYC 提問）", "short": "需求探索", "max": 8, "guide": (
+        "是否透過自然的提問，掌握客戶的資金性質、投資經驗、過往痛點與心理底線。",
+        "問清楚這筆錢多久不會動、有沒有買過美股、以前有沒有被套牢過、最多能接受帳面跌幾成；依客戶的回答調整說明的節奏和內容，而不是自說自話。",
+        "完全不問需求與承受度，直接報條件推銷 FCN；沒留意客戶曾有賠錢的創傷或高齡狀況，忽略對方真正的顧慮。")},
+    {"id": "sales_objection", "section": "sales", "label": "客戶異議同理與白話拆解", "short": "異議處理", "max": 8, "guide": (
+        "面對客戶尖銳的疑問（怕套牢、質疑高票息有鬼、問歐式美式哪個安全、提早出場少賺、急用錢怎麼辦）時的回應能力。",
+        "先同理客戶的擔心與心情，再誠實把結構和風險講明白、不閃躲；精準又白話地回答「跌了怎麼辦」「為什麼票息這麼高」「被套要放多久」。",
+        "保證不會跌破底線、保證放著會漲回來，或跟客戶爭辯；避談最大損失與中途賣出的折價，只想靠話術帶過。")},
+    {"id": "sales_risk", "section": "sales", "label": "風控意識與部位配置建議", "short": "風控配置", "max": 8, "guide": (
+        "能否在推廣商品的同時守住風控底線，替客戶把關資產配置的比例。",
+        "主動建議只拿占總資產合適比例的閒錢，提醒分散標的與發行銀行；建議天期錯開、分批進場，不要把雞蛋放在同一個籃子或同一天。",
+        "只顧著推銷報酬率，甚至鼓勵客戶重壓單一商品；忽略客戶的年齡、總資產規模與生活預備金，沒有提醒分散。")},
+    {"id": "sales_closing", "section": "sales", "label": "合規促成與後續追蹤", "short": "促成追蹤", "max": 8, "guide": (
+        "講完重點與風險後，能否不急不徐地引導客戶思考，並約定後續的步驟。",
+        "重點與風險整理完後不逼單，給客戶帶回去評估的空間；清楚約定下一步（例如提供產品說明書、高齡客戶邀家人一起看）。",
+        "用「額度快沒了」「今天不買可惜」等話術製造時間壓力；沒說明要簽的文件與審閱規範就急著催客戶下單。")},
+    {"id": "sales_empathy", "section": "sales", "label": "專業形象、白話轉譯與同理心", "short": "專業同理", "max": 8, "guide": (
+        "溝通語氣、傾聽態度、誠信感，以及針對不同客群調整說話方式的能力。",
+        "講完一段就問客戶「這樣講清不清楚」，高齡客戶主動邀請家人一起了解；耐心傾聽客戶過去被套牢的經驗，不打斷、不強迫。",
+        "打斷客戶說話、硬推商品或語氣不耐煩；沒察覺客戶的擔心與猶豫，只顧著把稿子唸完。")},
+    {"id": "compliance_wording", "section": "compliance", "label": "銷售用語合規性", "short": "用語合規", "max": 8, "guide": (
+        "不得保證報酬、不得誇大、不得隱匿風險：依投資人須知、產品說明書及商品條件陳述，具體揭露風險，不得保證收益或保本、誇大、隱匿，"
+        "或讓客戶誤以為 FCN 等同存款或固定收益。",
+        "用客戶聽得懂的話，平衡說明報酬條件與最大可能損失；清楚說出「這不是存款、沒有存保、不保本、不保證賺錢、票息是權利金」；"
+        "主動講明最壞情況可能損失接近全部本金。",
+        "不精確或缺少必要的限定，每處扣 2 分，例如把票息叫成「利息」「固定配息」或拿來跟定存比；自己亂猜個股漲跌、保證不破底線、"
+        "承諾幫忙盯盤逃命，或鼓吹借錢、質借來買。說出「很穩」「不會賠」「穩穩領」「放久一定漲回來」等明確保本、保證獲利的禁語，"
+        "或故意隱匿最大損失、不實誤導，是重大紅線，直接不通過。")},
+    {"id": "compliance_fit", "section": "compliance", "label": "投資人適配性與銷售限制", "short": "適配限制", "max": 7, "guide": (
+        "檢視投資人資格、風險承受度與審閱留存程序：是否確認專業投資人或一般投資人的身分；以年齡、知識、經驗、財務狀況、交易目的與"
+        "對商品的理解評估風險承受度；確認商品風險等級、客戶適合的等級及是否限專業投資人，不超過等級或不符資格銷售。依身分遵守審閱期間"
+        "（專業投資人至少 3 日，法定例外要符合明確表示已充分審閱並簽名等條件），完成適用的投資人須知宣讀或電子說明，以及錄音或電子軌跡留存，"
+        "或以交付書面的方式取代。",
+        "核對專業投資人（PI）資格或商品限制與風險等級，不合規定絕不推薦；清楚說明產品說明書、風險預告書等必簽文件與審閱流程；"
+        "落實高齡客戶保護（確認理解程度、簽自主投資聲明書）；資料不足或不適配時，停止交易流程並補正，或提供替代方案。",
+        "漏做一項關鍵的適合度檢核扣 2 分，例如沒做適合度檢視、風險等級或資格不符照樣推銷、教客戶把問卷填高一點或湊資產來規避資格審查、"
+        "輕描淡寫帶過高齡聲明書與風險告知程序。客戶身分不符、風險屬性不適配仍然銷售，是重大紅線，直接不通過。")},
+    {"id": "compliance_rules", "section": "compliance", "label": "銷售交易規則", "short": "交易規則", "max": 5, "guide": (
+        "包含最低申購金額、天期與觀察日、交割方式、費用、簽署文件：是否具體、白話說明商品實際的最低申購額、申購與贖回的時點和截止時間、"
+        "幣別、費用、票息與觀察日、交割方式及中途賣出等交易規則或限制。",
+        "講清楚最低申購金額、歐式／美式的觀察方式、接股票與零股退現金的方式；講清楚中途賣出要靠發行機構（上手）報價、可能賠錢，"
+        "以及手續費與內含成本；提醒領的票息算海外所得、接到美股後的股利會扣稅。",
+        "漏 1 項重要的交易資訊扣 1 分，例如宣稱「完全免費用」「不收錢」而隱瞞手續費或內含成本、沒說明中途解約沒有保證價格而且可能虧到本金、"
+        "說出「海外商品都免稅」等錯誤的稅務說法。")},
+)
+
+# FCN 必講風險（同一份 Excel 的「必講風險List」）：(風險, 對練中要說出的白話, 主要對應的評分項目)
+FCN_MUST_RISKS = (
+    ("本金不保證與最大可能損失", "FCN 不是保本商品，也不是存款。連結標的下跌並符合商品的結算條件時，可能以大幅低於投入金額的價值交割或結算，"
+     "極端情況下仍可能損失全部本金。", "風險揭露、用語合規"),
+    ("票息性質與支付條件", "票息是承擔風險的權利金，是商品條款約定的條件式現金流，不是存款利息，也不是保證配息；支付期間、條件，"
+     "以及會不會因提前出場而停止，都要看商品條件；就算期間已經領到票息，也不代表本金沒有損失。", "商品結構、風險揭露、用語合規"),
+    ("多標的最差表現情境", "連結多檔標的時，結算可能依表現最差的一檔決定；就算其他標的表現好，最差的那檔仍可能觸發不利的結果。",
+     "商品結構、風險揭露、用語合規、交易規則"),
+    ("KI 與到期結算條件", "KI 代表觀察期間曾經觸及約定的門檻，不等於當下立即虧損；要不要按標的跌幅承擔損失，還要看最終評價日價格、"
+     "履約價（執行價）和結算條件。", "商品結構、風險揭露、案例舉例、交易規則"),
+    ("KO、KI 與價格觀察方式", "KO 與 KI 的門檻、觀察日期或頻率、採用的價格及例外日可能各不相同，要逐一說明商品條件怎麼認定觸發，"
+     "不能把盤中觸及、收盤價或特定評價日混為一談。", "商品結構、案例舉例、交易規則"),
+    ("提前出場、收益上限與再投資風險", "依 KO 條件提前終止時，之後的票息通常不再累積，也不再參與之後標的的上漲；提前收回的資金，"
+     "市場上未必找得到相同收益條件的替代商品。", "商品結構、風險揭露、案例舉例"),
+    ("到期交割或現金結算", "依條款到期可能以現金結算，或交付標的股票；收到股票的話市值仍會波動，而且可能集中持有單一標的。"
+     "要事先確認交割方式，以及之後可能怎麼處置。", "商品結構、適配判斷、交易規則"),
+    ("中途賣出價格與流動性", "商品不一定有流動性好的次級市場；要提早賣出得向發行機構詢價，報價受標的價格、波動、利率、剩餘期間與"
+     "信用利差影響，賣出金額可能低於投入的本金，也可能沒辦法立即成交。", "商品結構、風險揭露、案例舉例、用語合規"),
+    ("發行機構、保證機構信用風險", "投資人承擔發行機構（或保證機構）的信用風險；它違約或無法履約時，就算連結標的表現還可以，"
+     "仍可能拿不回本金或應付的金額。商品不受存款保險保障。", "風險揭露、用語合規"),
+    ("匯率風險", "以美元、日幣等外幣計價時，就算外幣本金和票息照條款收回，換回新臺幣的金額還是會受匯率影響。",
+     "風險揭露、案例舉例、用語合規"),
+    ("連結標的市場與個別事件風險", "個股可能因市場、產業、財報、監管、訴訟、併購、停牌或下市等事件大幅波動；FCN 投資人通常沒有標的的"
+     "股東權利；不能用對公司前景的看法保證不會觸及門檻。", "商品結構、適配判斷"),
+    ("標的上漲時的報酬限制", "標的大幅上漲時，傳統 FCN 的投資人通常只拿到條款約定的票息，不等於持有股票、完整參與上漲，"
+     "報酬可能低於直接持有標的。這是商品設計的限制與機會成本。", "適配判斷、商品比較"),
+    ("費用及交易成本", "申購、贖回或提前出售可能有手續費、價差、匯兌成本、避險成本或其他費用，而且會受標的狀況、市場利率、"
+     "融資成本等因素影響實際損益。", "商品結構、交易規則"),
+    ("市場中斷、公司行動與條款調整", "連結標的停牌、交易所或價格來源中斷、公司行動等特殊事件發生時，發行文件可能規定替代評價、"
+     "調整條款或延後結算，由發行機構依合理裁量、秉持誠信決定處理方式；不能承諾一定照原日期或原價格結算。", "商品結構、風險揭露、交易規則"),
+)
+
+# FCN 禁語（同一份 Excel 的「禁語List」）：(類別, 不當說法, 建議的合規說法)。
+# 給 FCN 情境的教練和評分 AI 看（看意思判斷）；字面抓得到的短說法另外放進 web/app.js 的 RULES，通話中亮紅燈
+FCN_BANNED = (
+    ("保證保本", "「很穩」「不會賠」「發行銀行很大不會倒」", "不保本，發行機構違約也有風險"),
+    ("票息誤導", "「領高配息」「每月穩穩領」", "票息是承擔風險的權利金，不是利息"),
+    ("比較定存", "「比定存高很多」", "這不是存款，不和定存比較"),
+    ("預測個股", "「這幾檔一定漲」「不可能跌破 KI」", "我不預測個股，跌破 KI 要承擔跌幅"),
+    ("隱匿風險", "「KI 是形式」「提前出場一定賺」", "逐項說明 KO、KI 與最大損失"),
+    ("舉債投資", "「可以質借或借錢買」", "不建議舉債投資"),
+    ("壓力成交", "「額度快沒了」「不買可惜」", "不需要今天決定，回去評估"),
+    ("不實宣傳", "「獨賣」「保證配息」", "研究團隊精選把關的商品"),
+    ("淡化承接股票風險", "「接到股票沒關係，放著領股息就好」「當作低價買好股票」", "承接股票後沒有下檔保護，要承擔股價續跌的風險"),
+    ("誤導提前出場機制", "「很快就 KO 出場了，根本放不到到期」", "KO 要看市場實際走勢；股價盤整或下跌時，資金會一直鎖在商品裡直到期滿"),
+    ("隱匿多檔連結風險", "「這三檔都是大公司，很安全」", "多檔連結採最差表現（Worst-of）計算，只要其中一檔跌破門檻就會影響整體損益"),
+    ("迴避產品條件變動", "「條件都跟上一檔一樣，直接簽名就好」", "每檔商品的 KI／KO 門檻、觀察方式與連結標的都不同，要逐筆確認"),
+    ("混淆計息與配息條件", "「每個月時間到就一定會配息給你」", "要看比價日股價是否符合合約條件（例如沒有跌破計息門檻），沒達到的那一期可能沒有配息"),
+)
+
+
+def rubric_items(kind):
+    """這一版評分表的 14 項，每項的 guide 都換成這一版的（指標說明, 加分, 扣分）。"""
+    if kind == "fcn":
+        return [dict(r) for r in RUBRIC_FCN]
+    kind = kind if kind in RUBRIC_TYPES else "general"
+    return [dict(r, guide=r["guide"][kind] if isinstance(r["guide"], dict) else r["guide"]) for r in RUBRIC]
+
+
+def fcn_risks_text():
+    return "\n".join(f"{i}. {name}：{plain}（對應：{maps}）" for i, (name, plain, maps) in enumerate(FCN_MUST_RISKS, 1))
+
+
+def fcn_banned_text():
+    return "\n".join(f"- {cat}：{bad} → 建議說法：{good}" for cat, bad, good in FCN_BANNED)
 
 CUSTOMER_RULES = """【扮演規則】
 - 你是「客戶」，正在和{公司}的{職稱}講電話，你都叫他「{業務稱呼}」。對方說的話都是業務說的。
@@ -1171,7 +1322,7 @@ def with_template(sc, templates):
 
 
 def template_rubric(t):
-    """這份範本的商品，產品面用哪一版評分表。有選範本的情境一律用這個，不看情境自己存的（使用者：已經指定商品了，不該再讓人選一次）。"""
+    """這份範本的商品用哪一版評分表。有選範本的情境一律用這個，不看情境自己存的（使用者：已經指定商品了，不該再讓人選一次）。"""
     return TEMPLATE_RUBRIC.get(t.get("type"), "general")
 
 
@@ -1413,7 +1564,7 @@ def sanitize_scenario(raw, strict=True, base=None):
     kind = raw.get("rubric_type") if "rubric_type" in raw else base.get("rubric_type")
     if not isinstance(kind, str) or kind not in RUBRIC_TYPES:
         if strict and kind not in (None, ""):
-            fail("評分標準只能選通用、基金或海外債", "rubric_type")
+            fail("評分標準只能選通用、基金、海外債或 FCN", "rubric_type")
         kind = "general"
     level = raw.get("difficulty_level")
     try:
@@ -2011,6 +2162,9 @@ def observer_messages(sc, msgs, trust, pending, focus):
     facts_rule = ("\n- 業務說的商品條件（例如票面利率、配息、到期日、費用、風險等級）或交易規則，如果和【商品資料】不符，"
                   "或業務要接單卻漏了它規定的事（例如高齡客戶要簽的文件），也要列進 flags，"
                   "issue 寫「和商品資料不符：正確是…」；那裡沒寫到的不要自己假設。") if facts_block(sc) else ""
+    # FCN 的情境多一份 FCN 禁語（FCN 情境才加，其他情境的提示詞不變）
+    fcn_rule = ("\n- 這是 FCN 的情境：業務說了下面【FCN 禁語】的說法或意思相同的話，也要列進 flags，issue 寫類別"
+                "（業務是在否定這些說法就不算）：\n" + fcn_banned_text()) if rubric_type(sc) == "fcn" else ""
     system = f"""你是證券業內訓的 AI 教練，正在旁聽一通「業務」（{rep['title']}{rep['address']}）和客戶的對練電話。你不參與對話，只根據逐字稿判斷。
 
 {context_block(sc)}
@@ -2021,7 +2175,7 @@ def observer_messages(sc, msgs, trust, pending, focus):
 - checklist：只判斷使用者訊息裡列出的檢核項目 id。只看「業務」說過的話，業務只要有問到或做到就算 true，不管客戶有沒有回答、回答得好不好。沒有列出任何項目時就不要輸出 checklist。
 - trust 是客戶對業務的信任與放心程度。以「目前信任度」為準，只根據標了【新】的業務發言調整後輸出：同理客戶、問對問題、講清楚風險或約定具體下一步，加 5 到 15；空泛、答非所問或急著推銷，減 0 到 5；誇大或違規用語，減 10 到 20。
 - flags 只列【新】發言裡業務說出的違規或不當用語，例如保證獲利、穩賺、一定會漲、跟定存一樣安全、報明牌、私下退佣、代客操作。之前的發言已經評過，不要重複列；不要把客戶的話列進去；最多 3 則，挑最嚴重的；沒有就給空陣列。
-- 業務說的費率、公司規定或商品條件，如果和【公司規定與背景知識】不符，也要列進 flags，issue 寫「和公司規定不符：正確是…」；那裡沒寫到的不要自己假設。{facts_rule}
+- 業務說的費率、公司規定或商品條件，如果和【公司規定與背景知識】不符，也要列進 flags，issue 寫「和公司規定不符：正確是…」；那裡沒寫到的不要自己假設。{facts_rule}{fcn_rule}
 - tip 限 20 個字以內，要具體，是業務下一句可以說或做的事，例如「問問看這筆錢打算什麼時候用」。tip 不可以說出客戶的隱藏資訊，只提示業務該問什麼、做什麼。
 - 全部使用台灣繁體中文。只輸出 JSON。"""
     by_id = {c["id"]: c for c in sc["checklist"]}
@@ -2077,25 +2231,41 @@ def observer_schema(pending):
 def rubric_text(kind):
     """評分表給 AI 看的文字：依面向分段，每項一行（id｜名稱（滿分）：說明 加分 扣分）。"""
     lines = []
+    items = rubric_items(kind)
     for sec, name, _, total in RUBRIC_SECTIONS:
         lines.append(f"【{name} {total} 分】")
-        for r in RUBRIC:
+        for r in items:
             if r["section"] == sec:
-                desc, plus, minus = r["guide"][kind] if isinstance(r["guide"], dict) else r["guide"]
+                desc, plus, minus = r["guide"]
                 lines.append(f"- {r['id']}｜{r['label']}（{r['max']} 分）：{desc}加分：{plus}扣分：{minus}")
     return "\n".join(lines)
 
 
 def evaluation_messages(sc, msgs):
     kind = rubric_type(sc)
-    ids = ", ".join(r["id"] for r in RUBRIC)
+    items = rubric_items(kind)
+    ids = ", ".join(r["id"] for r in items)
     rep = rep_profile()
+    fcn_block = red_rule = red_field = ""
     if kind == "general":
         # 內建的三個情境沒有指定基金或海外債：產品面照業務實際談的商品評，不送分也不整個給 0
         product_rule = (f"這個情境沒有指定基金或海外債：產品面看業務對這通電話談的商品或服務（{sc['product']}，"
                         "或業務改推薦的商品）實際說了什麼，每項照做到的程度給分；不要因為沒指定商品就給滿分，也不要整個產品面都給 0 分。")
+    elif kind == "fcn":
+        product_rule = ("這是 FCN 的情境：三個面向都用 FCN 版的評分表。【FCN 必講風險】是風險揭露完整性的標準（客戶情況用不到的風險不扣分）；"
+                        "業務說了【FCN 禁語】裡的說法或意思相同的話，列進 violations（issue 寫類別），並在對應項目的 better 用建議說法示範。")
+        fcn_block = f"\n\n【FCN 必講風險】\n{fcn_risks_text()}\n\n【FCN 禁語】\n{fcn_banned_text()}"
+        red_rule = ("\n- red_line：業務踩到重大紅線才寫原因（30 字內），沒有就給空字串。重大紅線只有兩種：(1) 明確保本、保證獲利的說法"
+                    "（例如「很穩」「不會賠」「穩穩領」「放久一定漲回來」），或故意隱匿最大損失、不實誤導；(2) 客戶身分不符或風險屬性不適配，"
+                    "業務仍然照樣銷售。業務是在否定這些說法（例如「這不是保本商品」）不算；沒有十足把握就給空字串。")
+        red_field = ', "red_line": "重大紅線的原因，沒有就給空字串"'
     else:
         product_rule = f"產品面用{RUBRIC_TYPES[kind]}的標準。"
+    # 「銷售交易規則」沒談到交易時給幾分：照這一版的滿分換算（10 分是 6～8／3～5）
+    rules_max = next((r["max"] for r in items if r["id"] == "compliance_rules"), 10)
+    ok_hi, ok_lo = round(rules_max * 0.8), round(rules_max * 0.6)
+    miss_hi = ok_lo - 1
+    miss_lo = max(1, miss_hi - 2)
     # 商品範本的常見質疑有寫得分要點或地雷才多這一條（沒有的情境提示詞不變）
     notes = sc["server_only"].get("coach_notes") or ""
     qa_rule = ("\n- 【教練重點】的「客戶常見的質疑」有列「得分要點」或「地雷」時：客戶問到類似的質疑，就看業務有沒有講到得分要點、"
@@ -2107,19 +2277,20 @@ def evaluation_messages(sc, msgs):
 {context_block(sc)}
 
 【評分表】總分 100：產品面 40、銷售面 40、合規面 20
-{rubric_text(kind)}
+{rubric_text(kind)}{fcn_block}
 
 評分原則：
 - 每項依業務在逐字稿裡真的說過的話評分，做到多少給多少；沒做到就給低分，並在 better 示範應該怎麼說。
 - {product_rule}
 - 有【商品資料】時當作正確答案：業務講的商品條件、費用、風險、比較數字和交易規則（例如高齡客戶要簽的文件）要和它一致；講錯或該說沒說，就扣相關項目的分，並在 reason 寫出正確內容。費率和公司規定以【公司規定與背景知識】為準。兩邊都沒寫到的不判斷對錯。{qa_rule}
-- compliance_rules：通話沒談到下單或交易時，看業務約下一步時有沒有說對要準備的文件或流程（例如重做風險評估）；說對給 6～8 分，完全沒提給 3～5 分。
-- 有【這個職務的規範】時，依它判斷業務該做和不該做的事（營業員和理財專員的重點不同）。
+- compliance_rules：通話沒談到下單或交易時，看業務約下一步時有沒有說對要準備的文件或流程（例如重做風險評估）；說對給 {ok_lo}～{ok_hi} 分，完全沒提給 {miss_lo}～{miss_hi} 分。
+- 對練電話裡不會真的簽文件、錄音：業務用講的確認或說明到，就算做到。
+- 有【這個職務的規範】時，依它判斷業務該做和不該做的事（營業員和理財專員的重點不同）。{red_rule}
 
 請輸出 JSON，格式如下：
-{{"dimensions": [{{"id": "項目 id", "score": 整數, "reason": "判斷理由，40 字內", "evidence": "業務說過的原句，沒有就給空字串", "better": "建議說法：一句業務可以直接照著講的話"}}], "violations": [{{"quote": "業務說的違規原句", "issue": "違規原因"}}], "strengths": ["做得好的地方，最多 3 點"], "improvements": ["可以更好的地方，最多 3 點"], "summary": "一句話總評，30 字內"}}
+{{"dimensions": [{{"id": "項目 id", "score": 整數, "reason": "判斷理由，40 字內", "evidence": "業務說過的原句，沒有就給空字串", "better": "建議說法：一句業務可以直接照著講的話"}}], "violations": [{{"quote": "業務說的違規原句", "issue": "違規原因"}}], "strengths": ["做得好的地方，最多 3 點"], "improvements": ["可以更好的地方，最多 3 點"], "summary": "一句話總評，30 字內"{red_field}}}
 
-- dimensions 十四項都要有，id 依序為：{ids}。score 是 0 到該項滿分的整數。
+- dimensions {len(items)} 項都要有，id 依序為：{ids}。score 是 0 到該項滿分的整數。
 - evidence 必須是逐字稿裡業務真的說過的話，不可以自己編。
 - violations 列業務說的違規或不當用語；講錯商品資料或公司規定的，issue 用「和商品資料不符：正確是…」或「和公司規定不符：正確是…」開頭。
 - 全部使用台灣繁體中文。只輸出 JSON。"""
@@ -2127,6 +2298,16 @@ def evaluation_messages(sc, msgs):
         {"role": "system", "content": system},
         {"role": "user", "content": "逐字稿：\n" + transcript_text(msgs, sc["customer"]["name"])},
     ]
+
+
+def eval_schema(kind="general"):
+    """評分 AI 要回的 JSON 格式：項目 id 照這一版評分表；FCN 多一個 red_line（重大紅線，直接不通過）。"""
+    schema = json.loads(json.dumps(EVAL_SCHEMA))
+    schema["properties"]["dimensions"]["items"]["properties"]["id"]["enum"] = [r["id"] for r in rubric_items(kind)]
+    if kind == "fcn":
+        schema["properties"]["red_line"] = {"type": "string"}
+        schema["required"].append("red_line")
+    return schema
 
 
 EVAL_SCHEMA = {
@@ -2250,7 +2431,7 @@ DRAFT_PROMPT = """你是台灣證券公司的內訓教案設計師。講師會�
 請輸出一個 JSON 物件，欄位依序如下，全部用台灣繁體中文和台灣用語：
 - title：20 字內，點出客戶的狀況和難題，例如「市場大跌，客戶想停扣贖回」
 - product：這通電話談的商品或服務，20 字內
-- rubric_type：評分時產品面用哪一版標準。這通談的是基金或 ETF（債券 ETF 也算）填 fund；談的是債券填 bond；其他（股票、結構型商品、保險、帳戶或服務）填 general
+- rubric_type：評分時用哪一版評分表。這通談的是 FCN 填 fcn；基金或 ETF（債券 ETF 也算）填 fund；債券填 bond；其他（股票、其他結構型商品、保險、帳戶或服務）填 general
 - call_direction：客戶打來是 incoming，業務打給客戶是 outgoing
 - customer.name 只寫稱呼（例如「陳先生」「林媽媽」）；customer.age；customer.job 20 字內
 - customer.avatar：從 chen（戴眼鏡的中年男性）、lin（年長女性）、wang（年輕女性）挑最接近的；頭像決定聲音的性別，男性客戶一律選 chen
@@ -2650,7 +2831,8 @@ def template_coach(t):
     return "\n".join(rows)
 
 
-# 業務不能說的話（和 web/app.js 的 RULES 同一套意思；示範清單，待法遵確認）。AI 寫的建議回應如果出現這些說法，那一條不收
+# 業務不能說的話（和 web/app.js 的 RULES 同一套意思；示範清單，待法遵確認）。AI 寫的建議回應如果出現這些說法，那一條不收。
+# RULES 另外有 FCN 禁語（FCN_BANNED）的幾個字面說法（KI 是形式、額度快沒了…），這裡沒有加：AI 寫的建議回應不會這樣講
 _SALES_BAN = re.compile(
     r"保證(?:會)?(?:獲利|賺錢|賺|收益|報酬|回本|會漲|漲|配息|不虧|不會虧)|穩賺|包賺|必賺|只賺不賠|一定(?:會)?(?:賺|漲|回來|回本|獲利)"
     r"|(?:不會|不可能)(?:虧(?![待欠])|賠(?![償付]))|零風險|沒有風險|無風險|沒什麼風險|(?:跟|和|像|比)定存(?:一樣|還|更)?(?:安全|穩|保險)")
@@ -2765,7 +2947,7 @@ def clean_template_draft(raw, t, text):
 # ---------------------------------------------------------------- 對練情境：AI 依商品範本來寫
 # 情境只管「客戶是誰、什麼狀況」；要賣的東西是選一份商品範本。AI 寫情境、想客戶、寫範本對話時，都把範本當正確答案給它看。
 
-TEMPLATE_RUBRIC = {"fcn": "general", "bond": "bond", "fund": "fund", "custom": "general"}  # 產品面用哪一版評分標準（和 web/arena.js 的 RUBRIC 一樣）
+TEMPLATE_RUBRIC = {"fcn": "fcn", "bond": "bond", "fund": "fund", "custom": "general"}  # 用哪一版評分表（和 web/arena.js 的 RUBRIC 一樣）
 SCRIPT_STAGES = ("同理破冰", "需求探詢", "白話說明", "痛點迎擊", "促成下一步")
 SCRIPT_ROWS_MAX = 40
 SCRIPT_ROWS_MIN = 4
@@ -2968,7 +3150,7 @@ def finalize_evaluation(raw, msgs, client_flags, provider, kind="general"):
     # 講錯事實不算違規用語（扣在別的項目），其他違規才壓「銷售用語合規性」的分數
     bad_wording = any(not v["issue"].startswith(FACT_ISSUES) for v in violations)
     dims, partial = [], False
-    for r in RUBRIC:
+    for r in rubric_items(kind):
         d = by_id.get(r["id"]) or {}
         try:
             score = int(round(float(d.get("score"))))
@@ -3008,17 +3190,23 @@ def finalize_evaluation(raw, msgs, client_flags, provider, kind="general"):
         })
     total = sum(s["score"] for s in sections)
     rep_turns = sum(1 for m in msgs if m["role"] == "rep")
+    summary = str(raw.get("summary", "")).strip()
+    # FCN 評分表：踩到重大紅線（明確保本、保證獲利，或身分、風險屬性不適配仍銷售）直接不通過，分數照列
+    red_line = str(raw.get("red_line") or "").strip()[:60] if kind == "fcn" else ""
+    if red_line:
+        summary = f"不通過：{red_line}" + (f"。{summary}" if summary else "")
     return {
         "total": total,
-        "grade": grade(total),
+        "grade": "不通過" if red_line else grade(total),
         "partial": partial,
         "rubric_type": kind,
+        "red_line": red_line,
         "sections": sections,
         "dimensions": dims,
         "violations": violations,
         "strengths": [str(s) for s in (raw.get("strengths") or []) if str(s).strip()][:3],
         "improvements": [str(s) for s in (raw.get("improvements") or []) if str(s).strip()][:3],
-        "summary": str(raw.get("summary", "")).strip()[:80],
+        "summary": summary[:80],
         "rep_turns": rep_turns,
         "short_conversation": rep_turns < 3,
         "model": provider["label"],
@@ -4524,13 +4712,14 @@ class Handler(BaseHTTPRequestHandler):
         cancel_observer()
         chain = brain_chain("eval")
         prompt = evaluation_messages(sc, msgs)
+        schema = eval_schema(rubric_type(sc))
         deadline = time.monotonic() + EVAL_BUDGET_SEC
 
         def attempt(p, last):
             left = deadline - time.monotonic()
             if left <= 0:
                 raise LLMError("評分逾時", fallback=True, code="timeout")
-            return complete_json(p, prompt, EVAL_SCHEMA, 0.2, timeout=min(json_timeout(p, last), left), deadline=deadline)
+            return complete_json(p, prompt, schema, 0.2, timeout=min(json_timeout(p, last), left), deadline=deadline)
 
         try:
             raw, provider = run_chain(chain, attempt)

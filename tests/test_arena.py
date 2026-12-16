@@ -199,6 +199,51 @@ class SaveTests(unittest.TestCase):
         finally:
             self.gm_control({"busy": 0})
 
+    def test_6_maker(self):
+        """製作人：存得進去，情境設定的清單和編輯頁看得到，首頁不給；沒送就沿用；三步驟的舊情境用當時填的窗口姓名。"""
+        base = json.loads(json.dumps(self.scenarios[3]))
+        window = base["playbook"]["w"]["name"]
+
+        def row(sid):
+            st, js, _ = self.post("/api/editor/list", {})
+            self.assertEqual(st, 200)
+            return next(r for r in js["scenarios"] if r["id"] == sid)
+
+        # 沒填製作人：清單用劇本裡的窗口姓名；存檔時間由伺服器記
+        st, js, data = self.post("/api/editor/save", {"scenario": base})
+        self.assertEqual(st, 200, data[:300])
+        sid = js["id"]
+        self.assertTrue(window)
+        self.assertEqual(row(sid)["maker"], window[:20])
+        self.assertRegex(row(sid)["updated"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        # 填了製作人（前後空白拿掉）
+        st, js, data = self.post("/api/editor/save", {"id": sid, "scenario": dict(base, maker="  王小明  ")})
+        self.assertEqual(st, 200, data[:300])
+        self.assertEqual(row(sid)["maker"], "王小明")
+        st, js, _ = self.post("/api/editor/get", {"id": sid})
+        self.assertEqual(js["scenario"]["maker"], "王小明")
+        self.assertTrue(js["scenario"]["updated"])
+        # 之後沒送這一格（腳本、匯入的情境檔）：沿用原本的；使用者送來的 updated 不算數
+        st, js, data = self.post("/api/editor/save", {"id": sid, "scenario": dict(base, updated="1999-01-01T00:00:00Z")})
+        self.assertEqual(st, 200, data[:300])
+        self.assertEqual(row(sid)["maker"], "王小明")
+        self.assertNotEqual(row(sid)["updated"][:4], "1999")
+        # 首頁那份（學員看的）不給製作人
+        st, js, data, _ = self.req("GET", "/api/scenarios", cookie=self.cookie)
+        mine = next(s for s in js["scenarios"] if s["id"] == sid)
+        self.assertNotIn("maker", mine)
+        self.assertNotIn("updated", mine)
+        # 太長、格式不對：擋下來，指到那一格
+        for bad in ("字" * 21, ["王小明"]):
+            st, js, data = self.post("/api/editor/save", {"id": sid, "scenario": dict(base, maker=bad)})
+            self.assertEqual(st, 400, data[:200])
+            self.assertEqual(js.get("field"), "maker")
+        # 沒有劇本、也沒填製作人的情境：清單上是空的，不會出錯
+        plain = {k: v for k, v in base.items() if k != "playbook"}
+        st, js, data = self.post("/api/editor/save", {"scenario": plain})
+        self.assertEqual(st, 200, data[:300])
+        self.assertEqual(row(js["id"])["maker"], "")
+
     def gm_control(self, knobs):
         u = http.client.HTTPConnection("127.0.0.1", int(self.gm.url.rsplit(":", 1)[1]), timeout=10)
         u.request("POST", "/__control", body=json.dumps(knobs).encode("utf-8"), headers={"Content-Type": "application/json"})

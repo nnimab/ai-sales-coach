@@ -225,6 +225,7 @@ button { font: inherit; color: inherit; }
 .list-row + .list-row { box-shadow: inset 0 1px 0 var(--line); }
 .list-row:hover, .list-row:hover + .list-row { box-shadow: none; }
 .list-row .av { width: 36px; height: 36px; flex: none; border-radius: 50%; overflow: hidden; }
+.list-no { flex: none; min-width: 22px; margin-right: -4px; font-size: 14px; font-weight: 500; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; } /* 情境設定兩個清單的序號 */
 .list-main { flex: 1; min-width: 0; }
 .list-main b { display: block; font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-main span { font-size: 12.5px; color: var(--text-3); }
@@ -535,7 +536,14 @@ a.pill { text-decoration: none; }
 /* 超業範本對話：一句一列（誰說的、階段、內容） */
 .script-ai { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 12px 14px; border-radius: 14px; background: var(--panel); font-size: 13px; }
 .script-ai .pill { flex: none; }
-.edit-item.script-item { grid-template-columns: 84px 118px minmax(0, 1fr) auto; align-items: start; }
+.edit-item.script-item { grid-template-columns: 84px 118px minmax(0, 1fr) auto auto; align-items: start; border-radius: 14px; }
+/* 往上、往下移一句：兩顆疊在一起，高度剛好是兩行字的輸入框。第一句不能再往上、最後一句不能再往下 */
+.sc-move { display: grid; gap: 2px; }
+.sc-move .icon-btn { width: 30px; height: 30px; border-radius: 8px; }
+.sc-move .ic { width: 16px; height: 16px; }
+.script-item:first-child [data-move="up"], .script-item:last-child [data-move="down"] { opacity: 0.25; pointer-events: none; }
+.script-item.moved { animation: row-moved 0.9s ease-out; }
+@keyframes row-moved { from { background: var(--hover); box-shadow: 0 0 0 6px var(--hover); } to { background: transparent; box-shadow: 0 0 0 6px transparent; } }
 .script-item select, .script-item textarea { width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 14px; outline: none; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; line-height: 1.6; }
 .script-item select { height: 38px; padding: 0 10px; }
 .script-item textarea { resize: vertical; }
@@ -1260,8 +1268,10 @@ mark.bad { padding: 0 2px; border-radius: 4px; background: var(--mark); color: i
   .vc-current { margin-left: 0; text-align: left; }
   .form-grid { grid-template-columns: 1fr; }
   .tpl-qa-row { grid-template-columns: 1fr; }
-  .edit-item.script-item { grid-template-columns: 84px minmax(0, 1fr) auto; }
+  .edit-item.script-item { grid-template-columns: 84px minmax(0, 1fr) auto auto; }
   .script-item .sc-text { grid-column: 1 / -1; grid-row: 2; }
+  .sc-move { display: flex; gap: 0; }
+  .sc-move .icon-btn { width: 34px; height: 36px; }
   .edit-item { grid-template-columns: minmax(0, 1fr) auto; }
   .edit-item .ed-hint { grid-column: 1; grid-row: 2; }
   .list-row { flex-wrap: wrap; }

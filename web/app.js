@@ -88,6 +88,7 @@ const ICONS = {
   edit: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
@@ -1780,10 +1781,12 @@ const ScenarioAdmin = (() => {
       box.innerHTML = '<div class="empty"><b>還沒有商品範本</b>按右上角「新增範本」，上傳商品 DM 或說明書，AI 會先幫你填好。</div>';
       return;
     }
-    box.innerHTML = templates.map((t) => {
+    // 序號：伺服器照建立的先後給（先做的在上面），由上到下 1、2、3…；修改不會換位置，新增的接在最後
+    box.innerHTML = templates.map((t, i) => {
       const ok = t.review?.status === 'approved';
       const sub = [t.issuer, t.code, t.risk].filter(Boolean).join(' · ');
       return `<div class="list-row" role="button" tabindex="0" data-id="${esc(t.id)}">
+        <span class="list-no" aria-label="序號 ${i + 1}">${i + 1}</span>
         <div class="list-main"><b>${esc(t.name)}</b><span>${esc(sub)}</span></div>
         <span class="tag">${esc(TYPE_TAG[t.type] || '')}</span>
         <span class="tag ${ok ? 'green' : 'amber'}"${ok ? ` title="${esc(`${t.review.by}　${dayOf(t.review.at)}`)}"` : ''}>${ok ? '已審核' : '未審核'}</span>
@@ -1836,7 +1839,7 @@ const ScenarioAdmin = (() => {
         : '<div class="empty"><b>還沒有對練情境</b>先到「商品範本」那一頁新增一份範本，再回來新增情境，AI 才知道要賣什麼。</div>';
       return;
     }
-    box.innerHTML = meta.scenarios.map((s) => {
+    box.innerHTML = meta.scenarios.map((s, i) => {
       // playbook：用三步驟做的情境（有劇本）。點開看劇本、可以匯出成情境檔；想直接改每個欄位就按「進階編輯」
       const acts = ['<button class="pill sm ghost" type="button" data-act="word">下載 Word</button>'];
       if (s.playbook) acts.push('<button class="pill sm ghost" type="button" data-act="export">匯出</button>', '<button class="pill sm ghost" type="button" data-act="advanced">進階編輯</button>');
@@ -1850,6 +1853,7 @@ const ScenarioAdmin = (() => {
       // 這個功能上線前就有的情境沒有製作人，標「未填」：有人打開來存的時候會被要求補上
       const by = [`製作人：${s.maker || '未填'}`, s.updated && dayOf(s.updated) ? `${dayOf(s.updated)} 修改` : ''].filter(Boolean).join(' · ');
       return `<div class="list-row" role="button" tabindex="0" data-id="${esc(s.id)}">
+        <span class="list-no" aria-label="序號 ${i + 1}">${i + 1}</span>
         <div class="av">${avatarSVG(s.avatar)}</div>
         <div class="list-main"><b>${esc(s.name)} · ${esc(s.title)}</b><span class="list-by">${esc(by)}</span>${tpl ? `<span>商品範本：${esc(tpl.name)}</span>` : ''}</div>
         ${tplTag}${s.playbook || s.script ? '<span class="tag green">有劇本</span>' : ''}<span class="tag">${esc(SOURCE_TAG[s.source] || '')}</span>
@@ -2041,8 +2045,30 @@ const ScenarioAdmin = (() => {
       <select class="sc-who" aria-label="這一句是誰說的"><option value="A"${r.w === 'A' ? ' selected' : ''}>業務</option><option value="C"${r.w === 'A' ? '' : ' selected'}>客戶</option></select>
       <select class="sc-stage" aria-label="階段"><option value="">階段</option>${STAGES.map((s) => `<option${r.s === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
       <textarea class="sc-text" rows="2" maxlength="400" placeholder="這一句說什麼" aria-label="對話內容">${esc(r.t || '')}</textarea>
-      <button class="icon-btn" type="button" data-del aria-label="刪除這一句">${icon('x')}</button>
+      <div class="sc-move">
+        <button class="icon-btn" type="button" data-move="up" title="往上移一句" aria-label="往上移一句">${icon('arrowUp')}</button>
+        <button class="icon-btn" type="button" data-move="down" title="往下移一句" aria-label="往下移一句">${icon('arrowDown')}</button>
+      </div>
+      <button class="icon-btn" type="button" data-del title="刪除這一句" aria-label="刪除這一句">${icon('x')}</button>
     </div>`;
+  }
+
+  // 範本對話往上、往下移一句。搬的是隔壁那一句，正在操作的這一列不動：按鈕的焦點、打到一半的字都還在。
+  // 搬完把畫面捲回來，讓這一列留在滑鼠底下，連按幾下就能一路移上去（不然第二下會按到換下來的那一句）
+  function moveRow(row, dir) {
+    const other = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) return;
+    const top = row.getBoundingClientRect().top;
+    if (dir < 0) row.after(other);
+    else row.before(other);
+    const shift = row.getBoundingClientRect().top - top;
+    let box = row.parentElement;
+    while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+    (box || window).scrollBy(0, shift);
+    row.classList.remove('moved');
+    void row.offsetWidth; // 連按時讓提示的底色重新閃一次
+    row.classList.add('moved');
+    dirty = true;
   }
 
   const collectScript = () => $$('[data-list="script"] .script-item', form())
@@ -2434,6 +2460,7 @@ const ScenarioAdmin = (() => {
     }
     if (b.dataset.add) { addRow(b.dataset.add); return; }
     if (b.id === 'btnAiScript') { aiScript(); return; }
+    if (b.dataset.move) { moveRow(b.closest('.edit-item'), b.dataset.move === 'up' ? -1 : 1); return; }
     if (b.hasAttribute('data-del')) {
       const list = b.closest('.edit-list');
       b.closest('.edit-item').remove();

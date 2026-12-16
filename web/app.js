@@ -1730,6 +1730,7 @@ const ScenarioAdmin = (() => {
   ];
   const TOKENS = ['業務稱呼', '職稱簡稱', '公司'];
   const BRACE = /\{([^{}\n]{1,20})\}/g;
+  const MAKER_KEY = 'aicoach.maker'; // 這台電腦上次填的製作人，下次新增情境先帶入
 
   const phKey = (k) => String(k || '').replace(/[{}]/g, '');
   const phValue = (k) => meta.placeholders?.find((p) => phKey(p.key) === k)?.value ?? '';
@@ -1845,9 +1846,12 @@ const ScenarioAdmin = (() => {
       // 這個情境要賣的東西選的是哪一份商品範本（沒選就不標）
       const tpl = s.template_id ? templates.find((t) => t.id === s.template_id) : null;
       const tplTag = !s.template_id ? '' : !tpl ? '<span class="tag red">範本已刪除</span>' : tpl.review?.status === 'approved' ? '' : '<span class="tag amber">範本未審核</span>';
+      // 誰做的、最後哪一天存的，自己一行（範本名稱很長時才不會擠在一起）。
+      // 這個功能上線前就有的情境沒有製作人，標「未填」：有人打開來存的時候會被要求補上
+      const by = [`製作人：${s.maker || '未填'}`, s.updated && dayOf(s.updated) ? `${dayOf(s.updated)} 修改` : ''].filter(Boolean).join(' · ');
       return `<div class="list-row" role="button" tabindex="0" data-id="${esc(s.id)}">
         <div class="av">${avatarSVG(s.avatar)}</div>
-        <div class="list-main"><b>${esc(s.name)} · ${esc(s.title)}</b>${tpl ? `<span>商品範本：${esc(tpl.name)}</span>` : ''}</div>
+        <div class="list-main"><b>${esc(s.name)} · ${esc(s.title)}</b><span class="list-by">${esc(by)}</span>${tpl ? `<span>商品範本：${esc(tpl.name)}</span>` : ''}</div>
         ${tplTag}${s.playbook || s.script ? '<span class="tag green">有劇本</span>' : ''}<span class="tag">${esc(SOURCE_TAG[s.source] || '')}</span>
         <div class="row-acts">${acts.join('')}</div>
       </div>`;
@@ -1920,6 +1924,12 @@ const ScenarioAdmin = (() => {
     delete sc.source;
     delete sc.template; // 首頁用的標籤，不是情境的內容
     if (copy) sc.title = `${String(sc.title || '').slice(0, 26)}（複本）`;
+    // 製作人：新增和複製先帶入這台電腦上次填的名字（複本是複製的人做的，不是原本那位）；修改就顯示原本存的
+    if (!id || copy) {
+      sc.maker = '';
+      try { sc.maker = localStorage.getItem(MAKER_KEY) || ''; } catch { /* 讀不到就空白 */ }
+      delete sc.updated;
+    }
     draft = sc;
     hiddenLen = lens;
     editingId = id && !copy ? id : '';
@@ -2116,7 +2126,12 @@ const ScenarioAdmin = (() => {
       <div class="script-ai"><span class="muted" id="scriptNote">${(sc.script || []).length ? `現在有 ${sc.script.length} 句。` : '還沒有範本對話。'}</span>
         <button class="pill sm" type="button" id="btnAiScript">${(sc.script || []).length ? '請 AI 重寫對話' : 'AI 寫範本對話'}</button></div>
       <div class="edit-list" data-list="script">${(sc.script || []).map(scriptRow).join('')}</div>
-      <button class="pill sm ghost edit-add" type="button" data-add="script">${icon('plus')}新增一句</button>`;
+      <button class="pill sm ghost edit-add" type="button" data-add="script">${icon('plus')}新增一句</button>
+
+      <h2 class="sec-title">製作人${sc.updated && dayOf(sc.updated) ? `<span class="tag">${esc(dayOf(sc.updated))} 修改</span>` : ''}</h2>
+      <div class="form-grid">
+        ${text('maker', '這個情境是誰做的', sc.maker, 20, { ph: '請填你的名字' })}
+      </div>`;
     lastDemo = null;
     form().querySelectorAll('[data-k]').forEach(checkTokens);
   }
@@ -2239,11 +2254,19 @@ const ScenarioAdmin = (() => {
     if (saving || !draft) return;
     clearBad();
     const body = { id: editingId, copy_from: copyFrom, scenario: collect() };
+    // 製作人一定要填：清單上才看得出每個情境是誰做的
+    if (!body.scenario.maker) {
+      const el = findField('maker');
+      if (el) markBad(el);
+      toast('請在最下面填「製作人」，清單上才看得出這個情境是誰做的', 'warn', 5000, '還不能儲存');
+      return;
+    }
     const btn = $('#btnEditorSave');
     saving = true;
     btn.disabled = true;
     try {
       const d = await api('/api/editor/save', body);
+      try { localStorage.setItem(MAKER_KEY, body.scenario.maker); } catch { /* 存不了就下次再填 */ }
       dirty = false;
       await reloadScenarios().catch(() => {});
       const warn = (d.warnings || []).filter(Boolean);
@@ -2279,7 +2302,11 @@ const ScenarioAdmin = (() => {
     try {
       const d = await api('/api/editor/draft', tpl ? { description: desc, template_id: tpl.id, difficulty_level: pickedLevel() } : { description: desc });
       if (myGen !== gen || !$('#view-editor').classList.contains('active')) return; // 已經離開編輯器
+      // AI 重寫的是情境內容；製作人和上次修改的日期是這份情境原本的，要留著
+      const kept = { maker: findField('maker')?.value.trim() || '', updated: draft?.updated };
       draft = d.scenario || blankScenario();
+      draft.maker = kept.maker;
+      if (kept.updated) draft.updated = kept.updated;
       rubricTouched = false; // 評分標準 AI 已經選好了，之後改商品名稱還是會跟著換
       delete draft.hidden;
       delete draft.source;

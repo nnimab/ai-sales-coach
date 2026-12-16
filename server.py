@@ -1217,6 +1217,18 @@ PUBLIC_KEYS = (
 )
 FACTS_MAX = 3000  # server_only.product_facts（商品資料）最多幾個字；可以不寫
 PRODUCT_NAME_MAX = 60  # 情境的「商品」和商品範本的名稱一樣長：選了範本，名稱要整個放得下（原本 30 個字，長的基金名稱會被切掉）
+MAKER_MAX = 20  # 情境的「製作人」最多幾個字（和商品範本的審核人一樣長）
+
+
+def scenario_maker(d):
+    """這個情境是誰做的（情境設定的清單和編輯頁用，首頁不給）。
+    三步驟做的舊情境沒有這一格，用當時填的窗口姓名。"""
+    m = d.get("maker")
+    if isinstance(m, str) and m.strip():
+        return m.strip()[:MAKER_MAX]
+    w = d["playbook"].get("w") if isinstance(d.get("playbook"), dict) else None
+    name = w.get("name") if isinstance(w, dict) else None
+    return name.strip()[:MAKER_MAX] if isinstance(name, str) else ""
 
 
 def facts_text(facts, limit=FACTS_MAX):
@@ -1695,6 +1707,9 @@ def sanitize_scenario(raw, strict=True, base=None):
             fail(f"範本對話最多 {SCRIPT_ROWS_MAX} 句", "script")
         script = script[:SCRIPT_ROWS_MAX]
 
+    # 製作人（這個情境是誰做的，管理的人在清單上認得出來）：沒送就沿用原本的；可以不填（網頁會要求填，匯入和腳本不強迫）
+    maker = text(raw["maker"] if "maker" in raw else base.get("maker"), "maker", "製作人", 0, MAKER_MAX)
+
     out = {
         "id": "",
         "title": title,
@@ -1719,6 +1734,8 @@ def sanitize_scenario(raw, strict=True, base=None):
         out["template_id"] = tid
     if script:
         out["script"] = script
+    if maker:
+        out["maker"] = maker
     return out
 
 
@@ -1764,6 +1781,8 @@ def editor_view(raw, source):
     so = raw.get("server_only") or {}
     out["hidden"] = {k: len(so.get(k) or "") for k in SERVER_ONLY_KEYS}
     out["hidden"]["product_facts"] = len(facts_text(so.get("product_facts"), None))
+    out["maker"] = scenario_maker(raw)
+    out["updated"] = raw.get("updated") if isinstance(raw.get("updated"), str) else ""
     return out
 
 
@@ -4959,7 +4978,8 @@ class Handler(BaseHTTPRequestHandler):
         rows = [
             {"id": sid, "title": render_text(d["title"], values), "name": render_text(d["customer"]["name"], values),
              "avatar": d["customer"]["avatar"], "source": src, "playbook": bool(d.get("playbook")),
-             "template_id": d.get("template_id") or "", "script": bool(d.get("script"))}
+             "template_id": d.get("template_id") or "", "script": bool(d.get("script")),
+             "maker": scenario_maker(d), "updated": d.get("updated") if isinstance(d.get("updated"), str) else ""}
             for sid, (d, _, src) in scenario_sources().items()
         ]
         self._json(200, {
@@ -4995,6 +5015,7 @@ class Handler(BaseHTTPRequestHandler):
             # 內建檔永遠不改寫：改內建的情境會另存一份同 id 的自訂情境蓋過去（之後可以還原預設）
             keep = old if old is not None and STORE.is_custom_ref(old) else None
             sc["id"] = sid
+            sc["updated"] = _utc_now()  # 最後一次存檔的時間：清單上看得出哪些很久沒人動
             try:
                 saved = STORE.save_custom(sid, json.dumps(sc, ensure_ascii=False, indent=2) + "\n", keep)
             except ValueError:

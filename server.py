@@ -1310,9 +1310,20 @@ def scenario_sources():
     """{id: (原始情境, 位置, 來源)}；來源：builtin 內建、modified 改過的內建、custom 講師新增。"""
     builtin = _read_items(_builtin_items())
     out = {sid: (d, f, "builtin") for sid, (d, f) in builtin.items()}
-    for sid, (d, f) in _read_items(_custom_items()).items():
+    custom = _read_items(_custom_items())
+    # 先做的排上面、新增的一律接在最後：情境設定的清單照這個順序編序號，
+    # 不會因為有人新增一個就插在中間、後面的全部跳號。首頁也是同一個順序。
+    # 有建立時間之前就存在的情境沒有這一格，照原本的順序（代號）排在最前面
+    for sid in sorted(custom, key=lambda s: (scenario_created(custom[s][0]), s)):
+        d, f = custom[sid]
         out[sid] = (d, f, "modified" if sid in builtin else "custom")
     return out
+
+
+def scenario_created(d):
+    """情境是什麼時候新增的（伺服器在第一次存檔時記的）；舊情境沒有，回空字串。"""
+    c = d.get("created")
+    return c if isinstance(c, str) else ""
 
 
 def load_raw_scenarios():
@@ -5009,13 +5020,20 @@ class Handler(BaseHTTPRequestHandler):
                 sc = sanitize_scenario(body.get("scenario"), True, base)
             except Invalid as e:
                 return self._json(400, {"error": str(e), "field": e.field})
+            now = _utc_now()
+            # 建立時間：清單照這個排，序號才固定。新增或複製的記現在；修改的沿用原本存的
+            # （使用者送來的不算數；有這一格之前就存在的情境沒有，不補，才會留在原本的位置）
+            created = now if not sid else scenario_created(sources[sid][0])
             if not sid:  # 新增或複製：id 和檔名都由伺服器決定，不用使用者給的字
                 sid = new_scenario_id(sources)
             old = sources[sid][1] if sid in sources else None
             # 內建檔永遠不改寫：改內建的情境會另存一份同 id 的自訂情境蓋過去（之後可以還原預設）
             keep = old if old is not None and STORE.is_custom_ref(old) else None
             sc["id"] = sid
-            sc["updated"] = _utc_now()  # 最後一次存檔的時間：清單上看得出哪些很久沒人動
+            sc.pop("created", None)
+            if created:
+                sc["created"] = created
+            sc["updated"] = now  # 最後一次存檔的時間：清單上看得出哪些很久沒人動
             try:
                 saved = STORE.save_custom(sid, json.dumps(sc, ensure_ascii=False, indent=2) + "\n", keep)
             except ValueError:
@@ -5172,9 +5190,10 @@ class Handler(BaseHTTPRequestHandler):
         for d in load_raw_scenarios().values():
             if d.get("template_id"):
                 used[d["template_id"]] = used.get(d["template_id"], 0) + 1
-        rows = [dict(template_row(tid, t), scenarios=used.get(tid, 0)) for tid, t in load_templates().items()]
-        rows.sort(key=lambda r: r["updated"], reverse=True)
-        self._json(200, {"templates": rows})
+        tpls = load_templates()
+        # 先建立的排上面（清單的序號照這個順序編）：修改或審核不會讓範本換位置，新增的一律接在最後
+        order = sorted(tpls, key=lambda tid: (str(tpls[tid].get("created") or ""), tid))
+        self._json(200, {"templates": [dict(template_row(tid, tpls[tid]), scenarios=used.get(tid, 0)) for tid in order]})
 
     def _template_get(self, body):
         tid = str(body.get("id") or "")

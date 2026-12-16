@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 import _util
@@ -243,6 +244,39 @@ class SaveTests(unittest.TestCase):
         st, js, data = self.post("/api/editor/save", {"scenario": plain})
         self.assertEqual(st, 200, data[:300])
         self.assertEqual(row(js["id"])["maker"], "")
+
+    def test_7_list_keeps_creation_order(self):
+        """清單的順序（網頁照這個編序號）：先做的在上面，新增、複製的接在最後；修改不會換位置。首頁也是同一個順序。"""
+        base = {k: v for k, v in json.loads(json.dumps(self.scenarios[3])).items() if k != "playbook"}
+
+        def ids():
+            return [r["id"] for r in self.post("/api/editor/list", {})[1]["scenarios"]]
+
+        before = ids()
+        made = []
+        for i in range(3):
+            time.sleep(1.1)  # 建立時間只記到秒
+            # 使用者送來的建立時間不算數（不然可以把自己的情境插到最前面）
+            st, js, data = self.post("/api/editor/save", {"scenario": dict(base, title=f"順序測試 {i}", created="1999-01-01T00:00:00Z")})
+            self.assertEqual(st, 200, data[:300])
+            made.append(js["id"])
+        self.assertEqual(ids(), before + made)  # 代號是亂數，還是照新增的先後排
+        # 修改：位置不變
+        time.sleep(1.1)
+        st, js, data = self.post("/api/editor/save", {"id": made[0], "scenario": dict(base, title="順序測試 0 改過", created="2999-01-01T00:00:00Z")})
+        self.assertEqual(st, 200, data[:300])
+        self.assertEqual(ids(), before + made)
+        st, js, data, _ = self.req("GET", "/api/scenarios", cookie=self.cookie)
+        self.assertEqual([s["id"] for s in js["scenarios"]], before + made)
+        self.assertNotIn("created", js["scenarios"][-1])
+        # 複製：算新的，接在最後
+        st, js, data = self.post("/api/editor/save", {"copy_from": made[0], "scenario": dict(base, title="順序測試 複製")})
+        self.assertEqual(st, 200, data[:300])
+        copied = js["id"]
+        self.assertEqual(ids(), before + made + [copied])
+        # 刪掉中間一個：後面的往前補，先後不變
+        self.assertEqual(self.post("/api/editor/delete", {"id": made[1]})[0], 200)
+        self.assertEqual(ids(), before + [made[0], made[2], copied])
 
     def gm_control(self, knobs):
         u = http.client.HTTPConnection("127.0.0.1", int(self.gm.url.rsplit(":", 1)[1]), timeout=10)

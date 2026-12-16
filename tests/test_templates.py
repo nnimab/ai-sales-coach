@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -202,6 +203,30 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.post("/api/template/get", {"id": self.extra})[0], 404)
         self.assertEqual(self.post("/api/template/delete", {"id": self.extra})[0], 404)
         self.assertEqual([r["id"] for r in self.post("/api/template/list", {})[1]["templates"]], [self.tid])
+
+    def test_5b_list_keeps_creation_order(self):
+        """清單的順序（網頁照這個編序號）：先建立的在上面，新增的接在最後；修改、審核都不會換位置。"""
+        def ids():
+            return [r["id"] for r in self.post("/api/template/list", {})[1]["templates"]]
+
+        made = []
+        for i in range(2):
+            time.sleep(1.1)  # 建立時間只記到秒
+            st, js = self.post("/api/template/save", {"template": dict(FUND, p=dict(FUND["p"], name=f"順序測試基金 {i}"))})
+            self.assertEqual(st, 200, js)
+            made.append(js["id"])
+        self.assertEqual(ids(), [self.tid] + made)
+        # 改最上面那一份（它變成最近改過的）：以前會跳到第一個，現在位置不變
+        time.sleep(1.1)
+        saved = self.post("/api/template/get", {"id": made[0]})[1]["template"]
+        body = {k: saved[k] for k in ("type", "p", "points", "qa", "donts")}
+        st, js = self.post("/api/template/save", {"id": made[0], "template": dict(body, points=body["points"] + ["多一條重點"]), "approve": True, "by": "王主管"})
+        self.assertEqual(st, 200, js)
+        self.assertEqual(ids(), [self.tid] + made)
+        # 刪掉中間那一份：後面的往前補，先後不變
+        self.assertEqual(self.post("/api/template/delete", {"id": made[0]})[0], 200)
+        self.assertEqual(ids(), [self.tid, made[1]])
+        self.assertEqual(self.post("/api/template/delete", {"id": made[1]})[0], 200)
 
     # ---- 對練情境連到範本
 
